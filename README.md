@@ -4,7 +4,7 @@
 
 A macOS menu bar app that shows which project is using each port, and stops it.
 
-![Portzilla in light and dark mode](docs/image.png)
+![Portzilla in light and dark mode](docs/portzilla-v2.png)
 
 ## Install
 
