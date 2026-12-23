@@ -7,8 +7,10 @@ private actor FakeSystem: PortSystem {
     var ignoresStop: Bool
     var failure: StopError?
     var forced: [String] = []
+    let leavesBehind: PortProcess?
 
-    init(_ processes: [PortProcess], ignoresStop: Bool = false, failure: StopError? = nil) {
+    init(_ processes: [PortProcess], ignoresStop: Bool = false, failure: StopError? = nil, leavesBehind: PortProcess? = nil) {
+        self.leavesBehind = leavesBehind
         self.processes = processes
         self.ignoresStop = ignoresStop
         self.failure = failure
@@ -20,14 +22,16 @@ private actor FakeSystem: PortSystem {
         if let failure { throw failure }
         if force { forced.append(process.id) } else if ignoresStop { return }
         processes.removeAll { $0.id == process.id }
+        if let leavesBehind { processes.append(leavesBehind) }
     }
+    func start(_ process: PortProcess) { processes.append(process) }
 }
 
 @MainActor
 struct PortStoreTests {
     private func process(_ port: Int, _ name: String = "shop", kind: PortProcess.Kind = .project, also: [Int] = [],
-                         start: UInt64 = 1, database: Bool = false, lock: PortProcess.Lock? = nil) -> PortProcess {
-        PortProcess(id: "\(port)", identity: ProcessIdentity(pid: Int32(port), startSeconds: start, startMicroseconds: 0),
+                         start: UInt64 = 1, database: Bool = false, lock: PortProcess.Lock? = nil, id: String? = nil) -> PortProcess {
+        PortProcess(id: id ?? "\(port)", identity: ProcessIdentity(pid: Int32(port), startSeconds: start, startMicroseconds: 0),
                     kind: kind, ports: [port] + also, name: name, detail: "Vite", lock: lock, isDatabase: database,
                     opensInBrowser: kind == .project)
     }
@@ -37,6 +41,27 @@ struct PortStoreTests {
         let store = PortStore(system: system, settings: AppSettings(defaults: defaults), stopTimeout: .milliseconds(150))
         await store.refresh()
         return store
+    }
+
+    /// A row that appears just before the person presses Stop must not take the place of the one they see.
+    @Test func `a new server at the top does not move the selection`() async throws {
+        let system = FakeSystem([process(4000, "b")])
+        let store = try await store(system)
+        store.setOpen(true)
+        try await wait { store.includesOtherUsers }
+        await system.start(process(3000, "a"))
+        await store.refresh()
+        #expect(store.visible.first?.name == "a")
+        #expect(store.selected?.name == "b")
+        store.setOpen(false)
+    }
+
+    @Test func `a port that workers still hold is not called free`() async throws {
+        let system = FakeSystem([process(8000, "api")], leavesBehind: process(8000, "worker", start: 2, id: "worker"))
+        let store = try await store(system)
+        store.stop(store.processes[0])
+        try await wait { store.message != nil }
+        #expect(store.message == "Stopped api. 8000 is still in use")
     }
 
     private func wait(until condition: () -> Bool) async throws {

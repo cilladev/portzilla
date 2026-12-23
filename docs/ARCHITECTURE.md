@@ -51,6 +51,8 @@ Stop ──▶ SIGTERM ──▶ gone within 3 seconds ──▶ row disappears
 
 - macOS reuses process IDs. The start time is checked before every signal, so a new process with an old ID is never stopped.
 - When a server and its workers share a port, only the server is shown. Stopping a worker would make the server start another.
+- Workers can outlive their server. Ports are read again after a stop, and a port that is still held is reported as in use.
+- The highlighted row stays highlighted when new servers appear, so Stop always acts on the row in view.
 - Processes of other users are locked. Portzilla never asks for a password.
 
 ## Testing

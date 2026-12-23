@@ -105,6 +105,8 @@ final class PortStore {
         } else {
             arrivals = []
         }
+        // Without this, a new first row would take the highlight, and Stop would end the wrong process.
+        if isOpen, selection == nil { selection = selected?.id }
         // Skipping equal values keeps SwiftUI from redrawing a list that did not change.
         if next != processes { processes = next }
         if includesOtherUsers != scan.includesOtherUsers { includesOtherUsers = scan.includesOtherUsers }
@@ -313,8 +315,27 @@ final class PortStore {
             try? await Task.sleep(for: .milliseconds(60))
         }
         remove(process)
-        let ports = Format.fewPorts(process.ports, many: "ports")
-        say("Stopped \(process.name). \(ports) \(process.ports.count == 1 ? "is" : "are") free")
+        do {
+            let held = try await portsStillHeld(from: process.ports)
+            let ports = held.isEmpty ? process.ports : held
+            let verb = ports.count == 1 ? "is" : "are"
+            say("Stopped \(process.name). \(Format.fewPorts(ports, many: "ports")) \(verb) \(held.isEmpty ? "free" : "still in use")")
+        } catch {
+            // The process is gone, but whether its ports are free is unknown.
+            say("Stopped \(process.name)")
+        }
+    }
+
+    /// Workers can outlive the server that started them and keep its port. Give them a moment to end.
+    private func portsStillHeld(from ports: [Int]) async throws -> [Int] {
+        var held: [Int] = []
+        for attempt in 0..<5 {
+            if attempt > 0 { try await Task.sleep(for: .milliseconds(100)) }
+            let inUse = Set(try await system.scan(includingOtherUsers: false).processes.flatMap(\.ports))
+            held = ports.filter(inUse.contains)
+            if held.isEmpty { break }
+        }
+        return held
     }
 
     private func remove(_ process: PortProcess) {
