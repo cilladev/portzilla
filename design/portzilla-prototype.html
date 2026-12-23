@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portzilla prototype</title>
+<style>
+:root{
+  color-scheme:light;
+  --ink:#17201c; --ink2:#55625c; --ink3:#6b7771;
+  --panel:rgba(247,249,246,.86); --solid:#f7f9f6; --edge:rgba(255,255,255,.75); --rim:rgba(16,32,26,.16);
+  --line:rgba(20,40,32,.10); --fill:rgba(20,40,32,.06); --sel:rgba(20,40,32,.085); --press:rgba(20,40,32,.15);
+  --accent:#11694a; --on-accent:#fff; --stop:#b3261e; --stop-fill:rgba(179,38,30,.10); --on-stop:#fff;
+  --sky1:#e9c9a4; --sky2:#a9c4bd; --sea1:#5d8f8b; --sea2:#2f5f61; --beast:#1f4447; --bar:rgba(255,255,255,.38);
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --ease:cubic-bezier(.23,1,.32,1);
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --ink:#eef3ef; --ink2:#a9b6af; --ink3:#8d9a93;
+  --panel:rgba(27,34,32,.84); --solid:#1b2220; --edge:rgba(255,255,255,.13); --rim:rgba(0,0,0,.6);
+  --line:rgba(230,255,244,.09); --fill:rgba(230,255,244,.07); --sel:rgba(230,255,244,.09); --press:rgba(230,255,244,.17);
+  --accent:#74d3a6; --on-accent:#0b2219; --stop:#ff8a7e; --stop-fill:rgba(255,120,107,.15); --on-stop:#2c0906;
+  --sky1:#3b3440; --sky2:#1d2c34; --sea1:#17363b; --sea2:#0b1d21; --beast:#081417; --bar:rgba(0,0,0,.28);
+}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;font:13px/1.35 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--sea2)}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:default}
+svg{display:block;flex:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[hidden]{display:none!important}
+.wall{position:fixed;inset:0;width:100%;height:100%}
+
+/* Menu bar */
+.bar{position:fixed;inset:0 0 auto;height:30px;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 12px;background:var(--bar);backdrop-filter:blur(20px);z-index:3}
+.bar span{padding:0 6px;font-variant-numeric:tabular-nums}
+.tray{display:flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:7px;font-weight:500;font-variant-numeric:tabular-nums}
+.tray:hover,.tray[aria-expanded=true]{background:var(--press)}
+
+/* Panel */
+.panel{position:fixed;top:36px;right:92px;width:min(408px,calc(100vw - 16px));border-radius:20px;background:var(--panel);backdrop-filter:blur(36px) saturate(170%);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 24px 60px rgba(0,20,18,.32);overflow:hidden;transform-origin:78% 0;transition:opacity .16s var(--ease),transform .2s var(--ease),visibility 0s;z-index:2}
+.panel.closed{opacity:0;transform:scale(.97);visibility:hidden;transition:opacity .11s,transform .11s,visibility 0s .11s}
+@media(max-width:560px){.panel{right:8px}}
+
+.search{display:flex;align-items:center;gap:9px;height:54px;padding:0 10px 0 18px;color:var(--ink3)}
+.search input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;font-size:16px;color:var(--ink)}
+.search input::placeholder{color:var(--ink3)}
+.icon{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;color:var(--ink2)}
+.icon:hover{background:var(--fill);color:var(--ink)} .icon:active{background:var(--press)}
+
+.list{height:min(456px,calc(100vh - 210px));overflow-y:auto;padding:0 8px 10px;border-top:1px solid var(--line);scrollbar-width:thin;scrollbar-color:var(--press) transparent}
+.head{display:flex;align-items:center;gap:6px;height:36px;padding:0 4px 0 10px;margin:0 -8px;padding-left:18px;padding-right:12px;font-size:12px;font-weight:600;color:var(--ink2)}
+.head .fold{display:flex;align-items:center;gap:6px;height:28px;font-weight:600}
+.head .fold svg{transition:transform .16s var(--ease)} .head .fold[aria-expanded=true] svg{transform:rotate(90deg)}
+.head .n{font-weight:400;color:var(--ink3);font-variant-numeric:tabular-nums}
+.grow{flex:1;min-width:0}
+.text{height:26px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:500;color:var(--ink2);white-space:nowrap}
+.text:hover{background:var(--fill);color:var(--ink)} .text:active{background:var(--press)}
+.text.stop:hover{background:var(--stop-fill);color:var(--stop)}
+.text.do{background:var(--stop);color:var(--on-stop)} .text.do:hover{background:var(--stop);color:var(--on-stop);filter:brightness(1.08)}
+
+.row{border-radius:11px}
+.row.sel{background:var(--sel)}
+.wrap{display:grid;grid-template-rows:1fr;transition:grid-template-rows .2s var(--ease),opacity .14s}
+.wrap>div{overflow:hidden;min-height:0}
+.wrap.gone{grid-template-rows:0fr;opacity:0}
+.wrap.new .row{animation:arrive 1.6s ease-out}
+@keyframes arrive{0%,35%{background:color-mix(in srgb,var(--accent) 24%,transparent)}}
+.line{display:flex;align-items:center;height:50px;padding-right:8px}
+.main{display:flex;align-items:center;flex:1;min-width:0;height:100%;padding-left:10px;text-align:left;border-radius:11px}
+.port{width:74px;flex:none;font:600 15px/1.15 var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.port small{display:block;font:400 11px/1.3 -apple-system,system-ui,sans-serif;letter-spacing:0;color:var(--ink3)}
+.port mark{background:none;color:var(--accent)}
+.who{min-width:0;flex:1}
+.who b,.who i{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal}
+.who b{font-weight:500} .who i{font-size:12px;color:var(--ink2)}
+.age{padding:0 6px;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.acts{display:none;align-items:center;gap:2px}
+.row.sel .acts{display:flex} .row.sel .age{display:none}
+.busy{display:flex;align-items:center;gap:7px;padding-right:6px;font-size:12px;color:var(--ink2)}
+.spin{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--press);border-top-color:var(--ink2);animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+.ask{display:flex;align-items:center;gap:4px;min-height:50px;padding:7px 8px 7px 12px;background:var(--stop-fill);border-radius:11px}
+.ask p{flex:1;margin:0;font-size:12px;color:var(--ink2)} .ask b{display:block;font-size:13px;font-weight:500;color:var(--ink)}
+
+.more{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .2s var(--ease),visibility 0s .2s}
+.more>div{overflow:hidden;min-height:0}
+.row.open .more{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .2s var(--ease),visibility 0s}
+dl{display:grid;grid-template-columns:74px 1fr;row-gap:6px;margin:0;padding:3px 12px 10px 10px;font-size:12px}
+dt{color:var(--ink3)} dd{margin:0;overflow-wrap:anywhere} dd.code{font:11.5px/1.45 var(--mono);user-select:text}
+.tools{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px 84px}
+.btn{height:26px;padding:0 10px;border-radius:8px;background:var(--fill);font-size:12px;font-weight:500}
+.btn:hover{background:var(--press)} .btn:active{transform:scale(.97)}
+.btn.stop{color:var(--stop)}
+
+.none{display:grid;place-content:center;justify-items:center;height:100%;padding:0 44px 24px;text-align:center;color:var(--ink2)}
+.none svg{color:var(--ink3);margin-bottom:12px}
+.none h2{margin:0 0 4px;font-size:17px;line-height:1.25;letter-spacing:-.01em;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.none p{margin:0 0 14px;max-width:32ch;text-wrap:balance}
+
+.foot{display:flex;align-items:center;gap:12px;height:40px;padding:0 16px 0 18px;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}
+.foot #status{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint{display:flex;align-items:center;gap:5px;white-space:nowrap}
+kbd{display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 5px;border-radius:5px;background:var(--fill);font:500 11px -apple-system,system-ui,sans-serif;color:var(--ink2)}
+
+/* Settings */
+.set{padding:0 18px 14px}
+.set header{display:flex;align-items:center;gap:6px;height:54px;margin:0 -8px;font-size:15px;font-weight:600}
+.opt{display:flex;align-items:center;gap:14px;min-height:54px;padding:8px 0;border-top:1px solid var(--line)}
+.opt div{flex:1} .opt small{display:block;font-size:12px;color:var(--ink2)}
+.sw{appearance:none;width:36px;height:21px;margin:0;border-radius:99px;background:var(--press);position:relative;transition:background .15s;flex:none}
+.sw::after{content:"";position:absolute;inset:2px auto 2px 2px;width:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .16s var(--ease)}
+.sw:checked{background:var(--accent)} .sw:checked::after{transform:translateX(15px)}
+.seg{display:flex;padding:2px;border-radius:9px;background:var(--fill)}
+.seg button{height:24px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:500;color:var(--ink2)}
+.seg button[aria-pressed=true]{background:var(--solid);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.18)}
+
+/* Prototype controls, not part of the app */
+.lab{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:7px;border-radius:14px;background:var(--solid);box-shadow:0 8px 24px rgba(0,20,18,.28);white-space:nowrap}
+@media(max-width:560px){.lab .btn{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}.wrap.new .row{animation:none}.panel.closed{transform:none}}
+@media(prefers-reduced-transparency:reduce){.panel,.bar{background:var(--solid);backdrop-filter:none}}
+@media(prefers-contrast:more){:root{--ink2:var(--ink);--ink3:var(--ink);--panel:var(--solid);--line:currentColor}}
+</style>
+</head>
+<body>
+<svg class="wall" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="s" x2="0" y2="1"><stop stop-color="var(--sky2)"/><stop offset="1" stop-color="var(--sky1)"/></linearGradient>
+    <linearGradient id="w" x2="0" y2="1"><stop stop-color="var(--sea1)"/><stop offset="1" stop-color="var(--sea2)"/></linearGradient>
+  </defs>
+  <path fill="url(#s)" d="M0 0h1440v620H0z"/>
+  <g fill="var(--beast)"><path transform="translate(190 244) scale(21)" d="M.5 18C2.600 15.500 3.600 12.500 3.500 9 6 11 7.300 14 7.600 18zM6.900 9.500C8.600 7 9.300 4.500 9 1c4.600 3.500 7 9.500 7.200 17H8.700c-.1-3.300-.7-6.100-1.800-8.500zM16 9.500c.7-1.300 1-2.500 1-4 3.500 3 5.700 7.300 6.200 12.500h-5.900c-.1-3.200-.5-6-1.300-8.500z"/><path transform="translate(80 500) scale(6.500)" d="M.5 18C2.600 15.500 3.600 12.500 3.500 9 6 11 7.300 14 7.600 18zM6.900 9.500C8.600 7 9.300 4.500 9 1c4.600 3.500 7 9.500 7.200 17H8.700c-.1-3.300-.7-6.100-1.800-8.500zM16 9.500c.7-1.300 1-2.500 1-4 3.500 3 5.700 7.300 6.200 12.500h-5.900c-.1-3.200-.5-6-1.300-8.500z"/><path transform="translate(700 440) scale(10)" d="M.5 18C2.600 15.500 3.600 12.500 3.500 9 6 11 7.300 14 7.600 18zM6.900 9.500C8.600 7 9.300 4.500 9 1c4.600 3.500 7 9.500 7.200 17H8.700c-.1-3.300-.7-6.100-1.800-8.500zM16 9.500c.7-1.300 1-2.500 1-4 3.500 3 5.700 7.300 6.200 12.500h-5.900c-.1-3.200-.5-6-1.300-8.500z"/></g>
+  <path fill="url(#w)" d="M0 596q90-14 180 0t180 0 180 0 180 0 180 0 180 0 180 0 180 0v304H0z"/>
+  <path fill="var(--sea2)" opacity=".5" d="M0 700q120-18 240 0t240 0 240 0 240 0 240 0 240 0v200H0z"/>
+</svg>
+
+<div class="bar">
+  <button class="tray" id="tray" aria-expanded="true" aria-controls="panel" aria-label="Portzilla">
+    <svg width="18" height="16" viewBox="0 0 24 20" fill="currentColor"><path d="M.5 18C2.600 15.500 3.600 12.500 3.500 9 6 11 7.300 14 7.600 18zM6.900 9.500C8.600 7 9.300 4.500 9 1c4.600 3.500 7 9.500 7.200 17H8.700c-.1-3.300-.7-6.100-1.800-8.500zM16 9.500c.7-1.300 1-2.500 1-4 3.500 3 5.700 7.300 6.200 12.500h-5.900c-.1-3.200-.5-6-1.300-8.500z"/></svg><span id="count" style="padding:0"></span>
+  </button>
+  <span id="clock"></span>
+</div>
+
+<main class="panel" id="panel" aria-label="Portzilla">
+  <div id="home">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.700"/><path d="m10.500 10.500 3.500 3.500"/></svg>
+      <input id="q" placeholder="Find a port or project" aria-label="Find a port or project" autocomplete="off" spellcheck="false">
+      <button class="icon" id="gear" aria-label="Settings"><svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"><path d="M2 5h6m4 0h3M2 12h3m4 0h6"/><circle cx="10" cy="5" r="2"/><circle cx="7" cy="12" r="2"/></svg></button>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="foot"><span id="status" role="status"></span><span id="hints" style="display:flex;gap:12px"></span></div>
+  </div>
+  <section class="set" id="settings" hidden>
+    <header><button class="icon" id="back" aria-label="Back"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2 4 7l5 5"/></svg></button>Settings</header>
+    <label class="opt"><div>Open at login</div><input class="sw" type="checkbox" checked></label>
+    <div class="opt"><div>Shortcut<small>Opens Portzilla from any app</small></div><kbd>⌃</kbd><kbd>⌥</kbd><kbd>P</kbd></div>
+    <div class="opt"><div>Number in the menu bar</div><div class="seg" id="mode" style="flex:none"><button data-m="projects">Projects</button><button data-m="all">All ports</button><button data-m="off">Off</button></div></div>
+    <label class="opt"><div>Ask before stopping databases<small>Also asks when one process holds several ports</small></div><input class="sw" id="askfirst" type="checkbox" checked></label>
+    <div class="opt"><div>Portzilla 2.0</div><button class="btn" id="quit">Quit Portzilla</button></div>
+  </section>
+</main>
+
+<div class="lab" aria-label="Prototype controls">
+  <div class="seg" id="scene"><button data-s="busy">Busy</button><button data-s="empty">Empty</button><button data-s="error">Error</button></div>
+  <button class="btn" id="spawn">Start a server</button>
+  <div class="seg" id="theme"><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const P=(kind,ports,name,sub,age,pid,cmd,x={})=>({id:pid,kind,ports:[].concat(ports),name,sub,age,pid,cmd,...x});
+const web={web:1}, lan={web:1,lan:1};
+const seed=()=>[
+ P('project',3000,'storefront','Next.js, web','2h 14m',73961,'node node_modules/.bin/next dev --turbo',{...web,dir:'~/code/storefront/web',mem:'412 MB'}),
+ P('project',4000,'storefront','Fastify, api','2h 14m',73988,'node --watch src/server.ts',{...web,dir:'~/code/storefront/api',mem:'138 MB'}),
+ P('project',5173,'field-notes','Vite','38m',8970,'node node_modules/.bin/vite --host',{...lan,dir:'~/code/field-notes',mem:'196 MB'}),
+ P('project',5174,'field-notes','Vite, older copy','3 days',61182,'node node_modules/.bin/vite --host',{...lan,dir:'~/code/field-notes',mem:'201 MB'}),
+ P('project',6006,'tidepool-ui','Storybook','5h 02m',44120,'node node_modules/.bin/storybook dev -p 6006',{...web,dir:'~/code/tidepool-ui',mem:'530 MB'}),
+ P('project',[8000,8001],'atlas','FastAPI','1h 09m',50233,'python -m uvicorn atlas.main:app --reload',{...web,dir:'~/code/atlas',mem:'94 MB'}),
+ P('project',8081,'pocket-guide','Expo, Metro','52m',39004,'node node_modules/.bin/expo start',{...lan,dir:'~/code/pocket-guide',mem:'688 MB'}),
+ P('project',8788,'mail-worker','Wrangler','6 days',20817,'node node_modules/.bin/wrangler dev',{...web,hung:1,dir:'~/code/mail-worker',mem:'77 MB'}),
+ P('tool',5432,'Postgres 17','Homebrew database','6 days',1204,'/opt/homebrew/opt/postgresql@17/bin/postgres',{db:1,dir:'/opt/homebrew/var/postgresql@17',mem:'61 MB'}),
+ P('tool',6379,'Redis','Homebrew database','6 days',1219,'/opt/homebrew/bin/redis-server 127.0.0.1:6379',{db:1,dir:'/opt/homebrew/var',mem:'9 MB'}),
+ P('tool',[54321,54322,54323,54324],'Docker','Containers','1 day',2210,'com.docker.backend services',{dir:'~/Library/Containers',mem:'1.9 GB'}),
+ P('tool',5037,'adb','Android Debug Bridge','1 day',1809,'adb -L tcp:5037 fork-server server',{dir:'/',mem:'12 MB'}),
+ P('tool',[5554,5555],'Android Emulator','Pixel 9','4h 40m',48140,'qemu-system-aarch64 -avd Pixel_9',{dir:'~/Library/Android/sdk',mem:'3.2 GB'}),
+ P('tool',11434,'Ollama','Local models','2 days',3377,'/Applications/Ollama.app/Contents/Resources/ollama serve',{...web,dir:'/',mem:'240 MB'}),
+ P('mac',[5000,7000],'AirPlay Receiver','macOS','6 days',543,'/System/Library/CoreServices/ControlCenter.app',{lan:1,lock:'airplay',mem:'48 MB'}),
+ P('mac',22,'Remote Login','macOS, owned by root','6 days',88,'/usr/sbin/sshd',{lan:1,lock:'root',mem:'3 MB'}),
+ P('mac',631,'Printing','macOS, owned by root','6 days',412,'/usr/sbin/cupsd -l',{lock:'root',mem:'6 MB'}),
+ P('mac',[49152,49153],'Handoff','macOS','6 days',601,'/usr/libexec/rapportd',{lan:1,mem:'11 MB'}),
+ P('mac',6463,'Discord','App','9h 20m',7712,'/Applications/Discord.app',{mem:'310 MB'}),
+ P('mac',57621,'Spotify','App','9h 21m',7650,'/Applications/Spotify.app',{lan:1,mem:'280 MB'}),
+ P('mac',44950,'Figma','Font helper','6 days',980,'FigmaAgent.app',{mem:'34 MB'}),
+ P('mac',[63342,64120],'WebStorm','App','3h 11m',9021,'/Applications/WebStorm.app',{mem:'2.1 GB'}),
+];
+const SECT=[['project','Projects'],['tool','Databases and tools'],['mac','macOS and apps']];
+let procs=seed(), q='', sel=null, open=new Set(), state={}, folded={mac:true}, scene='busy', mode='projects', askAll=false, note=null, noteT, fresh=null, epoch=0;
+const get=id=>procs.find(p=>p.id===id), rowEl=id=>document.querySelector(`[data-id="${id}"]`);
+const num=()=>/^:?\d+$/.test(q)?q.replace(':',''):null;
+
+function score(p){
+  if(!q)return 1; const n=num();
+  if(n){ if(p.ports.some(x=>String(x)===n))return 4; if(p.ports.some(x=>String(x).startsWith(n)))return 3; return String(p.pid)===n?2:0 }
+  const s=q.toLowerCase(); return p.name.toLowerCase().startsWith(s)?3:(p.name+' '+p.sub+' '+p.cmd).toLowerCase().includes(s)?1:0;
+}
+const matches=()=>procs.map(p=>[score(p),p]).filter(x=>x[0]).sort((a,b)=>q?b[0]-a[0]||a[1].ports[0]-b[1].ports[0]:0).map(x=>x[1]);
+const visible=()=>q?matches():SECT.flatMap(([k])=>folded[k]?[]:procs.filter(p=>p.kind===k));
+function mainPort(p){const n=num();return n&&p.ports.find(x=>String(x).startsWith(n))||p.ports[0]}
+
+function rowHTML(p){
+  const st=state[p.id], port=mainPort(p), n=num(), ps=String(port);
+  if(st==='ask'){
+    const others=p.ports.filter(x=>x!==port).map(x=>':'+x);
+    const why=p.db?'Apps connected to it will lose their connection.':`This also frees ${others.join(', ')}.`;
+    return `<div class="ask"><p><b>Stop ${esc(p.name)}?</b>${why}</p><button class="text" data-a="cancel">Cancel</button><button class="text do" data-a="confirm">Stop</button></div>`;
+  }
+  const label=n&&ps.startsWith(n)?`<mark>${n}</mark>${ps.slice(n.length)}`:ps;
+  const right=st==='stopping'?'<span class="busy"><span class="spin"></span>Stopping</span>'
+    :st==='stuck'?'<button class="text do" data-a="force">Force stop</button>'
+    :`<span class="age">${p.age}</span><span class="acts">${p.web?'<button class="text" data-a="open">Open</button>':''}${p.lock?'<button class="text" data-a="more">Why it’s locked</button>':'<button class="text stop" data-a="stop">Stop</button>'}</span>`;
+  const sub=st==='stuck'?'Didn’t stop when asked':p.sub;
+  const lock=p.lock==='airplay'?'<dt>To free it</dt><dd>macOS restarts this if it is stopped. Turn off AirPlay Receiver in System Settings.</dd>'
+    :p.lock==='root'?'<dt>To free it</dt><dd>It belongs to root, so stopping it needs your password in Terminal.</dd>':'';
+  const tools=(p.lock==='airplay'?'<button class="btn" data-a="sys">Open System Settings</button>':p.lock==='root'?'<button class="btn" data-a="sudo">Copy Terminal command</button>':'')
+    +(p.web?'<button class="btn" data-a="copy">Copy address</button>':'')+(p.kind==='project'?'<button class="btn" data-a="finder">Show in Finder</button>':'')+`<button class="btn" data-a="pid">Copy PID</button>`;
+  return `<div class="line"><button class="main" data-a="more" aria-expanded="${open.has(p.id)}"><span class="port">${label}${p.ports.length>1?`<small>+${p.ports.length-1} more</small>`:''}</span><span class="who"><b>${esc(p.name)}</b><i>${esc(sub)}</i></span></button>${right}</div>
+  <div class="more"><div><dl>${p.ports.length>1?`<dt>Ports</dt><dd>${p.ports.join(', ')}</dd>`:''}${p.dir?`<dt>Folder</dt><dd>${esc(p.dir)}</dd>`:''}<dt>Command</dt><dd class="code">${esc(p.cmd)}</dd><dt>Open to</dt><dd>${p.lan?'Devices on your network':'This Mac only'}</dd><dt>Memory</dt><dd>${p.mem}</dd><dt>PID</dt><dd>${p.pid}</dd>${lock}</dl><div class="tools">${tools}</div></div></div>`;
+}
+const wrap=p=>`<div class="wrap${fresh===p.id?' new':''}"><div><div class="row${sel===p.id?' sel':''}${open.has(p.id)?' open':''}" data-id="${p.id}">${rowHTML(p)}</div></div></div>`;
+const spikes='<svg width="54" height="42" viewBox="0 0 24 20" fill="currentColor"><path d="M.5 18C2.600 15.500 3.600 12.500 3.500 9 6 11 7.300 14 7.600 18zM6.900 9.500C8.600 7 9.300 4.500 9 1c4.600 3.500 7 9.500 7.200 17H8.700c-.1-3.300-.7-6.100-1.800-8.500zM16 9.500c.7-1.300 1-2.500 1-4 3.500 3 5.700 7.300 6.200 12.500h-5.900c-.1-3.200-.5-6-1.300-8.500z"/></svg>';
+
+function render(){
+  const L=$('#list'), top=L.scrollTop;
+  if(scene==='error') L.innerHTML=`<div class="none">${spikes}<h2>Couldn’t read your ports</h2><p>macOS didn’t answer in time. Nothing was stopped.</p><button class="btn" data-a="retry">Try again</button></div>`;
+  else{
+    const vis=visible(); if(!vis.some(p=>p.id===sel)) sel=vis[0]?.id??null;
+    if(q){
+      const n=num();
+      L.innerHTML=vis.length?'<div style="height:8px"></div>'+vis.map(wrap).join('')
+        :n&&+n>0&&+n<65536?`<div class="none">${spikes}<h2>${+n} is free</h2><p>Nothing is using this port.</p></div>`
+        :n?`<div class="none">${spikes}<h2>${esc(n)} isn’t a port</h2><p>Ports go from 1 to 65535.</p></div>`
+        :`<div class="none">${spikes}<h2>Nothing called “${esc(q)}”</h2><p>Search by port, project, tool or command.</p></div>`;
+    }else L.innerHTML=procs.length?SECT.map(([k,t])=>{
+      const items=procs.filter(p=>p.kind===k); if(!items.length)return'';
+      const h=k==='project'&&askAll?`<span class="grow" style="color:var(--ink)">Stop all ${items.length} projects?</span><button class="text" data-a="allno">Cancel</button><button class="text do" data-a="allyes">Stop all</button>`
+       :`<button class="fold" data-fold="${k}" aria-expanded="${!folded[k]}"><svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round"><path d="m2.500 1 3 3-3 3"/></svg>${t}</button><span class="n grow">${items.length}</span>${k==='project'&&items.length>1?'<button class="text stop" data-a="all">Stop all</button>':''}`;
+      return `<div class="head">${h}</div>${folded[k]?'':items.map(wrap).join('')}`}).join('')
+      :`<div class="none">${spikes}<h2>All quiet</h2><p>No ports in use. Start a server and it shows up here.</p></div>`;
+  }
+  L.scrollTop=top; fresh=null; chrome();
+}
+function chrome(){
+  const pj=procs.filter(p=>p.kind==='project').length, all=procs.reduce((n,p)=>n+p.ports.length,0), bad=scene==='error';
+  const c=mode==='off'||bad?0:mode==='all'?all:pj; $('#count').textContent=c||''; $('#count').hidden=!c;
+  $('#status').textContent=note||'';
+  const p=!bad&&get(sel), st=p&&state[p.id];
+  $('#hints').innerHTML=!p||st==='stopping'?'':st==='ask'?'<span class="hint">Cancel <kbd>esc</kbd></span><span class="hint">Stop <kbd>↵</kbd></span>'
+   :`<span class="hint">${p.web?'Open':'Details'} <kbd>↵</kbd></span>${p.lock?'':`<span class="hint">${st==='stuck'?'Force stop':'Stop'} <kbd>⌘⌫</kbd></span>`}`;
+}
+function redraw(id){const e=rowEl(id),p=get(id);if(e&&p)e.innerHTML=rowHTML(p);chrome()}
+function select(id,scroll){if(id===sel)return;const old=sel;rowEl(old)?.classList.remove('sel');sel=id;
+  if(state[old]==='ask'){delete state[old];redraw(old)}
+  const e=rowEl(id);e?.classList.add('sel');if(scroll)e?.scrollIntoView({block:'nearest'});chrome()}
+function say(t){note=t;clearTimeout(noteT);noteT=setTimeout(()=>{note=null;chrome()},2600);chrome()}
+function copy(t,m){(navigator.clipboard?.writeText(t)??Promise.reject()).then(()=>say(m),()=>say('Couldn’t copy. Try again.'))}
+function toggle(id){open.has(id)?open.delete(id):open.add(id);const e=rowEl(id);e.classList.toggle('open',open.has(id));e.querySelector('.main')?.setAttribute('aria-expanded',open.has(id))}
+
+function stop(id,sure){
+  const p=get(id); if(!p||p.lock||state[id]==='stopping')return;
+  if(state[id]==='stuck')return finish([id]);
+  if(!sure&&$('#askfirst').checked&&(p.db||p.ports.length>1)){state[id]='ask';open.delete(id);rowEl(id)?.classList.remove('open');return redraw(id)}
+  begin([id]);
+}
+function begin(ids){
+  const e=epoch; ids.forEach(id=>{state[id]='stopping';open.delete(id);rowEl(id)?.classList.remove('open');redraw(id)});
+  setTimeout(()=>{if(e===epoch)finish(ids.filter(id=>get(id)&&!get(id).hung))},650);
+  const hung=ids.filter(id=>get(id).hung);
+  if(hung.length)setTimeout(()=>{if(e===epoch)hung.forEach(id=>{state[id]='stuck';redraw(id)})},2200);
+}
+function finish(ids){
+  if(!ids.length)return; const gone=ids.map(get), e=epoch, list=visible(), at=list.findIndex(p=>p.id===sel);
+  ids.forEach(id=>rowEl(id)?.closest('.wrap').classList.add('gone'));
+  if(ids.includes(sel)){const next=list.slice(at+1).find(p=>!ids.includes(p.id))||list.slice(0,at).reverse().find(p=>!ids.includes(p.id)); if(next)select(next.id)}
+  procs=procs.filter(p=>!ids.includes(p.id)); ids.forEach(id=>delete state[id]);
+  say(gone.length>1?`Stopped ${gone.length} projects`:`Stopped ${gone[0].name}. ${gone[0].ports.join(', ')} is free`.replace(/(, .*) is free/,'$1 are free'));
+  setTimeout(()=>{if(e===epoch)render()},210);
+}
+function act(a,id){
+  const p=get(id);
+  ({more:()=>toggle(id),stop:()=>stop(id),force:()=>stop(id),confirm:()=>stop(id,true),cancel:()=>{delete state[id];redraw(id)},
+    open:()=>say(`Opened localhost:${mainPort(p)} in your browser`),finder:()=>say(`Showed ${p.name} in Finder`),sys:()=>say('Opened System Settings'),
+    copy:()=>copy('http://localhost:'+mainPort(p),'Address copied'),pid:()=>copy(String(p.pid),'PID copied'),sudo:()=>copy('sudo kill '+p.pid,'Command copied'),
+    all:()=>{askAll=true;render()},allno:()=>{askAll=false;render()},allyes:()=>{askAll=false;render();begin(procs.filter(x=>x.kind==='project'&&state[x.id]!=='stopping').map(x=>x.id))},
+    retry:()=>setScene('busy')})[a]?.();
+}
+$('#list').addEventListener('click',e=>{
+  const f=e.target.closest('[data-fold]'); if(f){folded[f.dataset.fold]=!folded[f.dataset.fold];render();$(`[data-fold="${f.dataset.fold}"]`).focus();return}
+  const b=e.target.closest('[data-a]'); if(!b)return; const r=b.closest('.row'); if(r)select(+r.dataset.id); act(b.dataset.a,r&&+r.dataset.id);
+});
+$('#list').addEventListener('pointermove',e=>{const r=e.target.closest('.row');if(r&&state[sel]!=='ask')select(+r.dataset.id)});
+$('#list').addEventListener('focusin',e=>{const r=e.target.closest('.row');if(r)select(+r.dataset.id)});
+$('#q').addEventListener('input',e=>{q=e.target.value.trim();sel=null;for(const k in state)if(state[k]==='ask')delete state[k];askAll=false;$('#list').scrollTop=0;render()});
+
+const isOpen=()=>!$('#panel').classList.contains('closed');
+function show(v){$('#panel').classList.toggle('closed',!v);$('#tray').setAttribute('aria-expanded',v);if(v){page(false);$('#q').select()}}
+function page(s){$('#settings').hidden=!s;$('#home').hidden=s;(s?$('#back'):$('#q')).focus()}
+$('#tray').onclick=()=>show(!isOpen()); $('#gear').onclick=()=>page(true); $('#back').onclick=()=>page(false); $('#quit').onclick=()=>show(false);
+$('.wall').addEventListener('pointerdown',()=>show(false));
+addEventListener('keydown',e=>{
+  if(e.ctrlKey&&e.altKey&&e.code==='KeyP'){e.preventDefault();return show(!isOpen())}
+  if(!isOpen())return;
+  if(e.key==='Escape'){e.preventDefault();if(!$('#settings').hidden)return page(false);if(askAll)return act('allno');if(state[sel]==='ask')return act('cancel',sel);if(q){$('#q').value='';q='';return render()}return show(false)}
+  if(!$('#settings').hidden||scene==='error')return;
+  const inQ=document.activeElement===$('#q'), v=visible(), i=v.findIndex(p=>p.id===sel);
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=v[Math.max(0,Math.min(v.length-1,i+(e.key==='ArrowDown'?1:-1)))];if(n){$('#q').focus();select(n.id,true)}return}
+  if(!get(sel))return;
+  if((e.metaKey||e.ctrlKey)&&e.key==='Backspace'){e.preventDefault();return stop(sel)}
+  if(!inQ)return;
+  if(e.key==='Enter'){e.preventDefault();if(state[sel]==='stopping')return;return state[sel]==='ask'?stop(sel,true):act(get(sel).web?'open':'more',sel)}
+  const end=e.target.selectionStart===e.target.value.length;
+  if(!state[sel]&&((e.key==='ArrowRight'&&end&&!open.has(sel))||(e.key==='ArrowLeft'&&open.has(sel)))){e.preventDefault();toggle(sel)}
+});
+const press=(box,k,v)=>document.querySelectorAll(box+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset[k]===v));
+function setScene(s){epoch++;scene=s;procs=s==='empty'?[]:seed();state={};open.clear();askAll=false;sel=null;note=null;q='';$('#q').value='';press('#scene','s',s);show(true);render()}
+function theme(t){document.documentElement.dataset.theme=t;press('#theme','t',t)}
+function setMode(m){mode=m;press('#mode','m',m);chrome()}
+$('#scene').onclick=e=>e.target.dataset.s&&setScene(e.target.dataset.s);
+$('#theme').onclick=e=>e.target.dataset.t&&theme(e.target.dataset.t);
+$('#mode').onclick=e=>e.target.dataset.m&&setMode(e.target.dataset.m);
+let nextPort=3001,nextPid=80100;
+$('#spawn').onclick=()=>{if(scene==='error')setScene('busy');scene='busy';press('#scene','s','busy');const p=P('project',nextPort++,'new-idea','Next.js','now',nextPid++,'node node_modules/.bin/next dev',{...web,dir:'~/code/new-idea',mem:'180 MB'});procs.unshift(p);fresh=p.id;folded.project=false;$('#list').scrollTop=0;if(!isOpen())show(true);render()};
+$('#clock').textContent=new Date().toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit'}).replace(',','');
+theme(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');setMode('projects');setScene('busy');
+</script>
+</body>
+</html>
